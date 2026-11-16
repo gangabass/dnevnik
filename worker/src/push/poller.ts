@@ -1,3 +1,4 @@
+import { checkSchoolSchedule, SCHOOL_19 } from '../nextler';
 import { ApiFailure, dnevnik } from '../upstream';
 import { rows, row, id, key } from '../dnevnik';
 import { digest, seal, unseal } from './crypto';
@@ -59,7 +60,30 @@ async function poll(device: Device, store: PushStore, env: PushEnv, now: number)
         tag: `grade-${key(mark)}-${eventKey.slice(0,12)}`, url: '/dnevnik/?tab=grades' };
       events.push(await event(device,eventKey,payload,env,now));
     }
-    await store.record(device,versions,events,now);
+    let scheduleError: string | null = null;
+    if (device.school_id === SCHOOL_19) {
+      try {
+        const known = new Map((await store.seen(device.id)).map(item => [item.mark_id, item.value_hash]));
+        for (const comparison of await checkSchoolSchedule(device.person_id, device.school_id, token, new Date(now))) {
+          const mark_id = `schedule:${comparison.date}`;
+          const value_hash = await digest(JSON.stringify(comparison.differences));
+          if (comparison.differences.length && known.get(mark_id) !== value_hash) {
+            const eventKey = `${mark_id}:${value_hash}:${now}`;
+            const date = comparison.date.split('-').reverse().slice(0, 2).join('.');
+            events.push(await event(device, eventKey, {
+              title: `Расписание ${comparison.className} на ${date}: есть расхождения`,
+              body: comparison.differences.slice(0, 3).join('\n') + (comparison.differences.length > 3 ? `\nЕщё: ${comparison.differences.length - 3}. Подробности в расписании.` : ''),
+              tag: `schedule-${device.person_id}-${comparison.date}`, url: '/dnevnik/?tab=schedule',
+            }, env, now));
+          }
+          versions.push({ mark_id, value_hash });
+        }
+      } catch {
+        // A schedule outage must never block grade detection or reset its baseline.
+        scheduleError = 'SCHEDULE_UNAVAILABLE';
+      }
+    }
+    await store.record(device,versions,events,now,scheduleError);
   } catch (error) {
     if (error instanceof ApiFailure && [401,403].includes(error.status)) {
       const state = error.status === 401 ? 'token_expired' : 'access_denied';

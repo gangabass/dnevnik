@@ -43,11 +43,18 @@ export class PushStore {
   async release(device: Device) { await this.db.prepare("UPDATE push_devices SET lease_until=0,lease_owner='' WHERE id=? AND lease_owner=?").bind(device.id,device.lease_owner).run(); }
   async seen(id: string) { return (await this.db.prepare('SELECT mark_id,value_hash FROM push_seen WHERE device_id=?').bind(id).all<Seen>()).results; }
   guard(device: Device) { return this.db.prepare('SELECT id FROM push_devices WHERE id=? AND generation=? AND lease_owner=?').bind(device.id,device.generation,device.lease_owner).first(); }
-  async record(device: Device, seen: Seen[], events: Outbox[], now: number) {
+  async record(device: Device, seen: Seen[], events: Outbox[], now: number, scheduleError: string | null = null) {
     const statements: D1PreparedStatement[] = [];
     for (const item of seen) statements.push(this.db.prepare(`INSERT INTO push_seen(device_id,mark_id,value_hash) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM push_devices WHERE id=? AND generation=? AND lease_owner=?) ON CONFLICT(device_id,mark_id) DO UPDATE SET value_hash=excluded.value_hash`).bind(device.id,item.mark_id,item.value_hash,device.id,device.generation,device.lease_owner));
+    const today = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+    statements.push(this.db.prepare("DELETE FROM push_seen WHERE device_id=? AND mark_id LIKE 'schedule:%' AND mark_id<? AND EXISTS(SELECT 1 FROM push_devices WHERE id=? AND generation=? AND lease_owner=?)").bind(device.id, `schedule:${today}`, device.id, device.generation, device.lease_owner));
+    // Superseded or resolved differences must not be delivered after a push retry.
+    for (const item of seen.filter(item => item.mark_id.startsWith('schedule:'))) {
+      statements.push(this.db.prepare("DELETE FROM push_outbox WHERE device_id=? AND event_key LIKE ? AND event_key NOT GLOB ? AND EXISTS(SELECT 1 FROM push_devices WHERE id=? AND generation=? AND lease_owner=?)").bind(device.id, `${item.mark_id}:%`, `${item.mark_id}:${item.value_hash}:*`, device.id, device.generation, device.lease_owner));
+    }
+    statements.push(this.db.prepare("DELETE FROM push_outbox WHERE device_id=? AND event_key LIKE 'schedule:%' AND substr(event_key,10,10)<? AND EXISTS(SELECT 1 FROM push_devices WHERE id=? AND generation=? AND lease_owner=?)").bind(device.id, today, device.id, device.generation, device.lease_owner));
     for (const item of events) statements.push(this.insertEvent(device, item));
-    statements.push(this.db.prepare("UPDATE push_devices SET last_check_at=?,last_success_at=?,next_check_at=?,last_error=CASE WHEN last_error IN ('PUSH_RETRY','PUSH_AUTH_FAILED','SUBSCRIPTION_DECRYPTION_FAILED') THEN last_error ELSE NULL END,failure_count=0 WHERE id=? AND generation=? AND lease_owner=?").bind(now,now,Math.floor(now/300000)*300000+300000,device.id,device.generation,device.lease_owner));
+    statements.push(this.db.prepare("UPDATE push_devices SET last_check_at=?,last_success_at=?,next_check_at=?,last_error=CASE WHEN last_error IN ('PUSH_RETRY','PUSH_AUTH_FAILED','SUBSCRIPTION_DECRYPTION_FAILED') THEN last_error ELSE ? END,failure_count=0 WHERE id=? AND generation=? AND lease_owner=?").bind(now,now,Math.floor(now/300000)*300000+300000,scheduleError,device.id,device.generation,device.lease_owner));
     await this.db.batch(statements);
   }
   insertEvent(device: Device, item: Outbox) {

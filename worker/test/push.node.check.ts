@@ -85,6 +85,41 @@ describe('D1 push lifecycle',()=>{
     await register();vi.stubGlobal('fetch',vi.fn().mockImplementation(async(url:string)=>url.includes('/marks/')?Response.json([{id:'1',value:'4'},{id:'2',value:'5'}]):url.startsWith('https://fcm.googleapis.com')?new Response(null,{status:410}):Response.json([])));
     await runPushCron(env);expect(await new PushStore(env.PUSH_DB!).get(id)).toBeNull();expect(sqlite.sql.prepare('SELECT * FROM push_outbox').all()).toHaveLength(0);
   });
+  it('notifies school 19 once per changed mismatch, including recurrence after resolution', async () => {
+    await register();
+    sqlite.sql.prepare('UPDATE push_devices SET school_id=? WHERE id=?').run('1000006746179', id);
+    instant = Date.parse('2026-11-16T04:00:00Z');
+    let actual = 'Химия'; let pushes = 0; let unavailable = false; let newGrade = false;
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string, options: any) => {
+      if (url.startsWith('https://fcm.googleapis.com')) { pushes++; return new Response(null, { status: 503 }); }
+      if (url.includes('firebaseio.com')) {
+        expect(options.headers).toBeUndefined();
+        if (unavailable) return new Response(null, { status: 503 });
+        return Response.json({ records: [{ grade: '8Б', subjects: [{ subjectDay: 'MONDAY', lesson: 'Алгебра', room: '' }] }] });
+      }
+      if (url.includes('/marks/')) return Response.json([{ id: '1', value: '4' }, ...(newGrade ? [{ id: '2', value: '5' }] : [])]);
+      if (url.endsWith('/edu-groups')) return Response.json([{ id: '10', name: '8б', type: 'Group', status: 'Active' }]);
+      if (url.includes('/schedules')) return Response.json({ days: [{ date: '2026-11-16', subjects: [{ id: '20', name: actual }], lessons: [{ id: '30', number: 0, subjectId: '20' }] }] });
+      return Response.json([]);
+    }));
+    await runPushCron(env);
+    const queued = () => sqlite.sql.prepare('SELECT * FROM push_outbox').all();
+    expect(queued()).toHaveLength(1);
+    const item = queued()[0] as any;
+    const payload = JSON.parse(await unseal(item.payload_cipher, env.TOKEN_ENCRYPTION_KEY!, `event:${id}:${item.id}`));
+    expect(payload.title).toContain('8б'); expect(payload.body).toContain('Химия'); expect(payload.url).toContain('tab=schedule');
+    instant += 300001; await runPushCron(env); expect(queued()).toHaveLength(1);
+    actual = 'Алгебра'; instant += 300001; await runPushCron(env); expect(queued()).toHaveLength(0);
+    actual = 'Химия'; instant += 300001; await runPushCron(env); expect(queued()).toHaveLength(1);
+    unavailable = true; newGrade = true; instant += 300001; await runPushCron(env);
+    expect(queued()).toHaveLength(2);
+    expect((await new PushStore(env.PUSH_DB!).get(id))?.last_error).toBe('PUSH_RETRY');
+    expect(pushes).toBeGreaterThan(0);
+    newGrade = false; instant += 300001; await runPushCron(env);
+    const status = await new PushStore(env.PUSH_DB!).get(id);
+    expect(status?.state).toBe('active');
+    expect(sqlite.sql.prepare("SELECT * FROM push_seen WHERE mark_id LIKE 'schedule:%'").all()).toHaveLength(1);
+  });
   it('rate-limits test notifications',async()=>{
     await register();vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(null,{status:201})));
     await pushRoute(request('POST','/api/push/test'),env);

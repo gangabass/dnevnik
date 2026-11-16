@@ -31,3 +31,5 @@ export interface DiaryResponse {
   ok: true; student: Omit<DiaryStudent, 'name'>; homework: HomeworkItem[] | null;
   grades: DiaryGrade[] | null; schedule: DiaryDay[] | null; warnings: DiaryWarning[];
 }
+
+export interface ScheduleComparison { date: string; className: string; differences: string[]; sourceUrl: string; checkedAt: string }

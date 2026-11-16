@@ -19,6 +19,12 @@ function safeDownload(value: unknown): string | undefined {
   } catch { /* Ignore invalid attachment links. */ }
 }
 
+function formatFileSize(value: unknown): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '';
+  if (value < 1024 * 1024) return `${Math.ceil(value / 1024)} КБ`;
+  return `${(value / (1024 * 1024)).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} МБ`;
+}
+
 export function normalizeHomework(value: unknown) {
   const data = row(value);
   if (!Array.isArray(data.works)) throw new Error('Unexpected homework response');
@@ -40,10 +46,11 @@ export function normalizeHomework(value: unknown) {
       priority: work.isImportant ? 'high' : 'normal',
       isCompleted: false,
       files: (Array.isArray(work.files) ? work.files : []).map(fileId => {
-        const file = files.get(id(fileId)) ?? {};
+        const embedded = row(fileId);
+        const file = files.get(key(embedded) || id(fileId)) ?? embedded;
         return {
           name: String(file.name ?? 'Вложение'),
-          size: typeof file.size === 'number' ? `${Math.ceil(file.size / 1024)} КБ` : '',
+          size: formatFileSize(file.size),
           type: String(file.type ?? ''),
           url: safeDownload(file.downloadUrl) ?? safeDownload(file.pageUrl),
         };

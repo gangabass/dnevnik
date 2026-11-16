@@ -22,10 +22,18 @@ describe('Dnevnik API', () => {
     expect(await response.json()).toMatchObject({ ok: true, service: 'dnevnik-worker' });
   });
   it('requires a token for personal routes', async () => {
-    for (const path of ['/api/profile', '/api/homework', '/api/context', '/api/diary']) {
+    for (const path of ['/api/profile', '/api/homework', '/api/context', '/api/diary', '/api/schedule/compare']) {
       const response = await SELF.fetch(`https://example.com${path}`);
       expect(response.status).toBe(401);
     }
+  });
+  it('restricts schedule comparison to school 19 and validates target identifiers', async () => {
+    const upstream = vi.fn(); vi.stubGlobal('fetch', upstream);
+    const response = await SELF.fetch('https://example.com/api/schedule/compare?personId=111&schoolId=222', { headers: auth });
+    expect(await response.json()).toEqual({ ok: true, comparisons: [] });
+    const invalid = await SELF.fetch('https://example.com/api/schedule/compare?personId=../users&schoolId=222', { headers: auth });
+    expect(invalid.status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
   });
   it('handles authenticated CORS preflight', async () => {
     const response = await SELF.fetch('https://example.com/api/homework', { method: 'OPTIONS' });
@@ -119,6 +127,24 @@ describe('Dnevnik response conversion', () => {
     expect(parseDnevnikJson('{"id":2555795349104931316,"text":"2555795349104931316 and \\"quoted\\"","value":4.5}')).toEqual({
       id: '2555795349104931316', text: '2555795349104931316 and "quoted"', value: 4.5,
     });
+  });
+  it('shows the supplied PDF metadata and supports embedded file records', () => {
+    const file = { id_str: '132227398', name: 'Вокруг света во времена капитана Кука', type: 'Pdf', size: 1234179,
+      downloadUrl: 'https://b2.csdnevnik.ru/example.pdf' };
+    const result = normalizeHomework({ works: [
+      { id: '2557265520705282468', type: 'Homework', files: [132227398] },
+      { id: '2', type: 'Homework', files: [file] },
+    ], files: [file] });
+    for (const work of result) expect(work.files[0]).toEqual({ name: file.name, type: 'Pdf', size: '1,2 МБ', url: file.downloadUrl });
+  });
+  it('falls back to the file page and leaves unavailable files visible', () => {
+    const result = normalizeHomework({ works: [{ id: '1', type: 'Homework', files: [1, 2, 3] }], files: [
+      { id: 1, size: 2048, downloadUrl: 'javascript:alert(1)', pageUrl: 'https://dnevnik.ru/file/1' },
+      { id: 2, size: -1 },
+    ] });
+    expect(result[0].files[0]).toMatchObject({ size: '2 КБ', url: 'https://dnevnik.ru/file/1' });
+    expect(result[0].files[1]).toMatchObject({ size: '', url: undefined });
+    expect(result[0].files[2]).toMatchObject({ name: 'Вложение', url: undefined });
   });
   it('filters non-homework and unsafe attachment URLs', () => {
     const data = { works: [

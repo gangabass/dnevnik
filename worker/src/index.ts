@@ -1,3 +1,4 @@
+import { checkSchoolSchedule } from './nextler';
 import { pushRoute } from './push/routes';
 import { normalizeHistogram } from './histogram';
 import { runPushCron } from './push/poller';
@@ -32,7 +33,7 @@ export default {
     if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
     if (url.pathname === '/') return json({ service: 'Dnevnik.ru API', status: 'running', version: '0.3.0' });
     if (url.pathname === '/api/health') return json({ ok: true, service: 'dnevnik-worker', timestamp: new Date().toISOString() });
-    if (!['/api/profile', '/api/homework', '/api/context', '/api/diary', '/api/periods', '/api/marks/histogram'].includes(url.pathname)) return json({ error: 'Not found' }, 404);
+    if (!['/api/profile', '/api/homework', '/api/context', '/api/diary', '/api/periods', '/api/marks/histogram', '/api/schedule/compare'].includes(url.pathname)) return json({ error: 'Not found' }, 404);
     const authorization = request.headers.get('Authorization') ?? '';
     const token = /^Bearer ([^\s\x00-\x1f]+)$/.exec(authorization)?.[1];
     if (!token || token.length > 4096) return json({ error: 'Введите токен Дневник.ру.' }, 401);
@@ -70,6 +71,13 @@ export default {
       const start = url.searchParams.get('startDate');
       const end = url.searchParams.get('endDate');
       if (!/^[1-9]\d{0,19}$/.test(person) || !/^[1-9]\d{0,19}$/.test(school)) return json({ error: 'Укажите корректные ID ученика и школы.' }, 400);
+      if (url.pathname === '/api/schedule/compare') {
+        try { return json({ ok: true, comparisons: await checkSchoolSchedule(person, school, token) }); }
+        catch (error) {
+          if (error instanceof ApiFailure) throw error;
+          throw new ApiFailure('Не удалось сравнить расписание с Nextler. Повторите проверку позже.', 502);
+        }
+      }
       if (url.pathname === '/api/periods') {
         const groups = rows(await dnevnik(`persons/${person}/schools/${school}/edu-groups`, token))
           .filter(group => group.status === 'Active' && /^[1-9]\d{0,19}$/.test(key(group)));
