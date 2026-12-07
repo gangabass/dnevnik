@@ -25,6 +25,19 @@ function formatFileSize(value: unknown): string {
   return `${(value / (1024 * 1024)).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} МБ`;
 }
 
+export function normalizeFiles(work: Row, files: Map<string, Row>) {
+  return (Array.isArray(work.files) ? work.files : []).map(fileId => {
+    const embedded = row(fileId);
+    const file = files.get(key(embedded) || id(fileId)) ?? embedded;
+    return {
+      name: String(file.name ?? 'Вложение'),
+      size: formatFileSize(file.size),
+      type: String(file.type ?? ''),
+      url: safeDownload(file.downloadUrl) ?? safeDownload(file.pageUrl),
+    };
+  });
+}
+
 export function normalizeHomework(value: unknown) {
   const data = row(value);
   if (!Array.isArray(data.works)) throw new Error('Unexpected homework response');
@@ -45,16 +58,7 @@ export function normalizeHomework(value: unknown) {
       text: String(work.text ?? ''),
       priority: work.isImportant ? 'high' : 'normal',
       isCompleted: false,
-      files: (Array.isArray(work.files) ? work.files : []).map(fileId => {
-        const embedded = row(fileId);
-        const file = files.get(key(embedded) || id(fileId)) ?? embedded;
-        return {
-          name: String(file.name ?? 'Вложение'),
-          size: formatFileSize(file.size),
-          type: String(file.type ?? ''),
-          url: safeDownload(file.downloadUrl) ?? safeDownload(file.pageUrl),
-        };
-      }),
+      files: normalizeFiles(work, files),
     };
   }).sort((a, b) => a.dateDue.localeCompare(b.dateDue) || a.subject.localeCompare(b.subject));
 }

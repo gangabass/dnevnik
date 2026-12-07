@@ -9,7 +9,7 @@ export interface DiaryGrade {
 export interface GradeHistogram { markNumber: number; marks: { value: string; count: number }[] }
 export interface DiaryLesson {
   id: string; number: number; subject: string; topic: string; hours: string;
-  room: string; teacherName: string; homework: string;
+  room: string; teacherName: string; homework: string; homeworkFiles?: HomeworkItem['files'];
 }
 export interface DiaryDay { date: string; lessons: DiaryLesson[] }
 export interface StudentChoice {

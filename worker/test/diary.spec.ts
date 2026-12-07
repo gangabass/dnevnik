@@ -35,6 +35,21 @@ describe('Diary normalization', () => {
     expect(result.grades[0]).toMatchObject({ id: mark, workId: work, subject: 'Алгебра', numericValue: 4, weight: 1, period: 2, teacherName: 'Учитель', workType: 'Самостоятельная работа', topic: 'Уравнения' });
     expect(result.schedule[0].lessons[0]).toMatchObject({ hours: '14:00 - 14:40', room: '103', homework: 'Упр. 10' });
   });
+  it('keeps homework attachments on the matching lesson, including files without a safe link', () => {
+    const data = { works: [
+      { id: '20', lesson, type: 'Homework', text: 'Упр. 10', files: [1, 2] },
+      { id: '21', lesson: 'other', type: 'Homework', files: [3] },
+    ], files: [
+      { id: 1, name: 'Задание.pdf', type: 'Pdf', size: 2048, downloadUrl: 'https://b3.csdnevnik.ru/task.pdf' },
+      { id: 2, name: 'Без ссылки', downloadUrl: 'javascript:alert(1)' },
+      { id: 3, name: 'Другой урок' },
+    ] };
+    const result = normalizeDiary([], [schedule], data, groups, false);
+    expect(result.schedule[0].lessons[0].homeworkFiles).toEqual([
+      { name: 'Задание.pdf', type: 'Pdf', size: '2 КБ', url: 'https://b3.csdnevnik.ru/task.pdf' },
+      { name: 'Без ссылки', type: '', size: '', url: undefined },
+    ]);
+  });
   it('does not invent weights, quarters, numeric values or lesson times', () => {
     const result = normalizeDiary([{ id: '1', type: 'Mark5', value: 'Н', use_avg_calc: false }], [{ days: [{ date: '2026-11-06', lessons: [{ id: '2' }] }] }], null, [], true);
     expect(result.grades[0]).toMatchObject({ value: 'Н', numericValue: null, weight: null, period: null, includeInAverage: false });

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { DiaryDay } from '../../shared/diary';
 import { schoolDay, SCHOOL_TIME_ZONE } from '../services/feedService';
 import { scheduleCalendar } from '../services/scheduleService';
+import { HomeworkFiles } from './HomeworkFiles';
 
 const dateLabel = (date: string, weekday = false) => new Intl.DateTimeFormat('ru-RU', {
   timeZone: SCHOOL_TIME_ZONE, day: 'numeric', month: 'short', ...(weekday ? { weekday: 'short' as const } : {}),
@@ -33,6 +34,6 @@ export function LiveScheduleView({ days, startDate, endDate }: { days: DiaryDay[
       : 'Расписание на эту дату пока не получено. Попробуйте обновить дневник.'}</p>
       : !current.lessons.length ? <p role="status" className="rounded-xl border border-slate-800 p-4 text-sm text-slate-400">На эту дату уроков в расписании нет.</p>
       : <p className="text-xs text-slate-400">Уроков: {current.lessons.length} · Время по расписанию школы</p>}
-    {current?.lessons.map(lesson => <article key={lesson.id} className="rounded-2xl border border-slate-800 bg-slate-900 p-4"><div className="flex gap-3"><span className="text-blue-300 font-bold">{lesson.number || '—'}</span><div className="flex-1 min-w-0"><h3 className="font-semibold text-sm">{lesson.subject}</h3><p className="text-xs text-slate-400 mt-1">{lesson.hours || 'Время не указано'}{lesson.room ? ` · Каб. ${lesson.room}` : ''}</p><p className="text-xs text-slate-400 mt-1">{lesson.teacherName}</p>{lesson.topic && <p className="text-xs mt-2">{lesson.topic}</p>}{lesson.homework && <p className="text-xs mt-3 text-blue-200 whitespace-pre-line">ДЗ: {lesson.homework}</p>}</div></div></article>)}
+    {current?.lessons.map(lesson => <article key={lesson.id} className="rounded-2xl border border-slate-800 bg-slate-900 p-4"><div className="flex gap-3"><span className="text-blue-300 font-bold">{lesson.number || '—'}</span><div className="flex-1 min-w-0"><h3 className="font-semibold text-sm">{lesson.subject}</h3><p className="text-xs text-slate-400 mt-1">{lesson.hours || 'Время не указано'}{lesson.room ? ` · Каб. ${lesson.room}` : ''}</p><p className="text-xs text-slate-400 mt-1">{lesson.teacherName}</p>{lesson.topic && <p className="text-xs mt-2">{lesson.topic}</p>}{lesson.homework && <p className="text-xs mt-3 text-blue-200 whitespace-pre-line">ДЗ: {lesson.homework}</p>}<HomeworkFiles files={lesson.homeworkFiles} /></div></div></article>)}
   </section>;
 }

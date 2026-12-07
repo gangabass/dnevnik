@@ -1,4 +1,4 @@
-import { row, rows, id, key, type Row } from './dnevnik';
+import { row, rows, id, key, normalizeFiles, type Row } from './dnevnik';
 import type { DiaryDay, DiaryGrade, StudentChoice } from '../../shared/diary';
 
 export function studentChoices(value: unknown): StudentChoice[] {
@@ -22,7 +22,11 @@ export function normalizeDiary(marks: unknown, schedules: unknown[], homework: u
   const subjectRows = [...rows(extra.subjects), ...rows(groups).flatMap(group => rows(group.subjects)), ...days.flatMap(day => rows(day.subjects))];
   const subjects = new Map(subjectRows.map(subject => [key(subject), subject]));
   const lessons = new Map([...rows(extra.lessons), ...days.flatMap(day => rows(day.lessons))].map(lesson => [key(lesson), lesson]));
-  const works = new Map([...rows(extra.works), ...days.flatMap(day => [...rows(day.works), ...rows(day.homeworks)])].map(work => [key(work), work]));
+  const works = new Map<string, Row>();
+  for (const work of [...days.flatMap(day => [...rows(day.works), ...rows(day.homeworks)]), ...rows(extra.works)]) {
+    works.set(key(work), { ...works.get(key(work)), ...work });
+  }
+  const files = new Map([...days.flatMap(day => rows(day.files)), ...rows(extra.files)].map(file => [key(file), file]));
   const teachers = new Map([...rows(extra.teachers), ...days.flatMap(day => rows(day.teachers).map(teacher => row(teacher.person ?? teacher)))].map(teacher => [key(teacher), teacher]));
   const workTypes = new Map(days.flatMap(day => rows(day.workTypes)).map(type => [key(type), type]));
   const teacherName = (lesson: Row) => (Array.isArray(lesson.teachers) ? lesson.teachers : []).map(person => teachers.get(id(person))?.shortName).filter(Boolean).join(', ');
@@ -53,6 +57,7 @@ export function normalizeDiary(marks: unknown, schedules: unknown[], homework: u
       subject: String(subjects.get(id(lesson.subjectId))?.name ?? 'Предмет не указан'),
       topic: String(lesson.title ?? ''), hours: String(lesson.hours ?? ''), room: String(lesson.place ?? ''),
       teacherName: teacherName(lesson) || 'Не указан', homework: assignments.map(work => String(work.text ?? '')).filter(Boolean).join('\n'),
+      homeworkFiles: assignments.flatMap(work => normalizeFiles(work, files)),
     };
   }
   for (const day of days) {
